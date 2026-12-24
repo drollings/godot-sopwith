@@ -132,16 +132,35 @@ func _is_armed() -> bool:
 func _gun_config() -> Dictionary:
 	return GUN_CONFIG.get(target_type, {})
 
-## Slew the gun toward the target with the same per-frame angular lerp
-## tanks use for `turret_angle` (enemy_ai.gd `_ground_control`).
+## Slew the gun toward the target like a tank turret (enemy_ai.gd
+## `_ground_control`), but keep the barrel in the upper (skyward) half-plane:
+## interpolate in the upper-hemisphere arc so left/right swing passes through
+## straight up instead of dipping below the horizon.
 func _track_gun(target: Node, delta: float) -> void:
 	if not _is_armed() or not is_instance_valid(target):
 		return
 	var to_target: Vector2 = target.global_position - global_position
 	if to_target.length_squared() < 0.0001:
 		return
-	var step: float = float(_gun_config().get("turn_speed", 2.0)) * delta
-	_gun_angle = lerp_angle(_gun_angle, to_target.angle(), clampf(step, 0.0, 1.0))
+	var target_angle := _skyward_bearing(to_target)
+	var weight := clampf(float(_gun_config().get("turn_speed", 2.0)) * delta, 0.0, 1.0)
+	# Represent skyward bearings by elevation from the right horizon:
+	# 0 = right horizontal, PI/2 = straight up, PI = left horizontal.
+	var gun_arc := clampf(-_gun_angle, 0.0, PI)
+	var target_arc := -target_angle
+	gun_arc = lerpf(gun_arc, target_arc, weight)
+	_gun_angle = -clampf(gun_arc, 0.0, PI)
+
+## Clamp a target direction to the skyward hemisphere, returning a bearing in
+## [-PI, 0] (Godot y-down: negative y is up).
+func _skyward_bearing(to_target: Vector2) -> float:
+	if to_target.y > 0.0:
+		# Target below the horizon: hold at the nearer horizon boundary.
+		return 0.0 if to_target.x >= 0.0 else -PI
+	var angle := to_target.angle()
+	if angle > 0.0:
+		angle -= TAU  # left horizontal comes back as PI; normalize to -PI
+	return angle
 
 ## Pick the plane this structure should engage: enemy-base
 ## defences (is_enemy) fire at the player; the player's own
@@ -191,11 +210,12 @@ func _try_aa_fire(target: Node = null) -> void:
 	if dist > effective_range:
 		return
 
-	# Firing-arc knob: don't shoot within GROUND_FIRE_EXCLUSION_DEG of the
-	# ground (horizontal) in either direction, or we'd rake our own buildings.
-	# "Up" is -y, so elevation above the horizontal is asin(-to_target.y/dist).
+	# Firing-arc knob: only fire at targets at least GROUND_FIRE_EXCLUSION_DEG
+	# above the horizontal, never downward at ground level.  "Up" is -y, so
+	# elevation above the horizontal is asin(-to_target.y/dist).
+	# The guns stay in the skyward half-plane, so only upward targets are valid.
 	var elevation := asin(clampf(-to_target.y / dist, -1.0, 1.0))
-	if absf(elevation) < deg_to_rad(GROUND_FIRE_EXCLUSION_DEG):
+	if elevation < deg_to_rad(GROUND_FIRE_EXCLUSION_DEG):
 		return
 
 	var cfg := _gun_config()

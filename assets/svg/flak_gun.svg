@@ -6,61 +6,34 @@
    height="140"
    xmlns="http://www.w3.org/2000/svg">
   <!-- Independently tracking flak cannon, side view.  Drawn centered on its
-       pivot (100,70), barrels pointing right (+x), matching turret.svg. -->
-  <!-- twin long barrels -->
+       pivot (100,70), single barrel pointing right (+x), matching turret.svg. -->
+  <!-- single long barrel -->
   <rect
      x="108"
-     y="50"
+     y="62"
      width="72"
-     height="13"
-     rx="3"
+     height="16"
+     rx="4"
      fill="#555555"
      stroke="#000000"
      stroke-width="4.5" />
-  <rect
-     x="108"
-     y="77"
-     width="72"
-     height="13"
-     rx="3"
-     fill="#555555"
-     stroke="#000000"
-     stroke-width="4.5" />
-  <!-- barrel collars -->
+  <!-- barrel collar -->
   <rect
      x="129"
-     y="47"
+     y="57"
      width="10"
-     height="19"
+     height="26"
      rx="2"
      fill="#6f7749"
      stroke="#000000"
      stroke-width="3" />
-  <rect
-     x="129"
-     y="74"
-     width="10"
-     height="19"
-     rx="2"
-     fill="#6f7749"
-     stroke="#000000"
-     stroke-width="3" />
-  <!-- muzzle brakes -->
+  <!-- muzzle brake -->
   <rect
      x="176"
-     y="46"
+     y="55"
      width="19"
-     height="21"
-     rx="3"
-     fill="#444444"
-     stroke="#000000"
-     stroke-width="4" />
-  <rect
-     x="176"
-     y="73"
-     width="19"
-     height="21"
-     rx="3"
+     height="30"
+     rx="4"
      fill="#444444"
      stroke="#000000"
      stroke-width="4" />
