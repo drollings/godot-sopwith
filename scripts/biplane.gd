@@ -234,7 +234,7 @@ static func _get_svg_path_from_params(model_params: Dictionary) -> String:
 @export_group("Weapons")
 @export var gun_cooldown:  float = 0.07
 @export var bomb_cooldown: float = 0.3
-@export var bullet_speed:  float = 1600.0
+@export var bullet_speed:  float = 1800.0
 
 @export_group("Control")
 @export var is_player_controlled: bool = false
@@ -527,7 +527,7 @@ class AvatarData:
 	var fuel:             float = 100.0
 	var gun_timer:        float = 0.0
 	var bomb_timer:       float = 0.0
-	var max_bullet_range: float = 1000.0
+	var max_bullet_range: float = 2000.0
 	var last_shot_range:  float = 0.0
 
 	# View-layer damage-FX handle (managed via EffectManager.sync_damage_fx).
@@ -2102,7 +2102,7 @@ func _check_home_refuel(avatar: AvatarData, delta: float) -> void:
 		has_ammo_depot = BuildingRegistry.has_ammo_depot(hb_id)
 	var hangar_factor := 30 if has_hangar else 15
 	var fuel_factor := 70 if has_fuel_depot else 35
-	var ammo_factor := 60 if has_ammo_depot else 30
+	var ammo_factor := 80 if has_ammo_depot else 40
 
 	## Repair damage on landing at home.
 	if randomi <= hangar_factor and avatar.damage.damage_state != DamageData.DamageState.INTACT:

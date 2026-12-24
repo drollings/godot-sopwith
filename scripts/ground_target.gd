@@ -20,6 +20,32 @@ const GROUND_FIRE_EXCLUSION_DEG := 20.0
 ## TANK_DAMAGE_REDUCTION so static structures are tougher than planes.
 const BUILDING_DAMAGE_REDUCTION := 6.0
 
+## Independently tracking AA gun definitions.  Each gun is drawn as a
+## separate SVG rotated around the structure origin; the base SVG
+## (`flak_cannon.svg` / `machine_gun_nest.svg`) stays fixed underneath.
+## `turn_speed` drives the same per-frame lerp_angle slew tanks use
+## (enemy_ai.gd `_ground_control`), and `muzzle_offset` matches the
+## rendered barrel tip so shots leave the visible muzzle.
+const GUN_CONFIG := {
+	"flak_cannon": {
+		"svg": "flak_gun",
+		"size": Vector2(120.0, 84.0),
+		"turn_speed": 1.8,
+		"fire_cone": 0.10,
+		"muzzle_offset": 60.0,
+	},
+	"machine_gun_nest": {
+		"svg": "machine_gun",
+		"size": Vector2(96.0, 67.2),
+		"turn_speed": 5.0,
+		"fire_cone": 0.16,
+		"muzzle_offset": 48.0,
+	},
+}
+
+## Selective accent-color shader (green Allied accents, brown German accents).
+const FACTION_TINT_SHADER := preload("res://shaders/faction_tint.gdshader")
+
 ## Homebase this structure belongs to (BuildingRegistry key). -1 when the
 ## target is not tied to a homebase (e.g. stray wreck). Set by main.gd when
 ## the structure is spawned for a base; used to tally surviving hangars
@@ -36,6 +62,10 @@ var _svg_sprite_name: String = ""
 var _aa_target: Node = null
 var _aa_scan_timer: float = 0.0
 
+## World-space bearing of the AA gun barrel (rad).  Slews toward the
+## acquired target each physics frame like a tank turret (`turret_angle`).
+var _gun_angle: float = -PI * 0.5
+
 const AA_PROJECTILE := preload("res://scenes/bullet.tscn")
 const FLAK_SHELL := preload("res://scenes/flak_shell.tscn")
 
@@ -49,6 +79,7 @@ func _ready() -> void:
 		damage.damage_state_changed.disconnect(_on_ground_damage_state_changed)
 	damage.damage_state_changed.connect(_on_ground_damage_state_changed)
 	_create_visuals()
+	_setup_faction_material()
 	if SvgManager and SvgManager.has_sprite(_svg_sprite_name):
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	queue_redraw()
@@ -59,14 +90,58 @@ func _ready() -> void:
 		BuildingRegistry.register(homebase_id, target_type)
 
 func _physics_process(delta: float) -> void:
-	if has_aa and not is_destroyed:
-		aa_timer -= delta
-		_aa_scan_timer -= delta
-		if aa_timer <= 0:
-			_try_aa_fire()
+	if not has_aa or is_destroyed:
+		return
+	aa_timer -= delta
+	_aa_scan_timer -= delta
+
+	var target := _acquire_aa_target()
+	_track_gun(target, delta)
+	if _is_armed():
+		queue_redraw()
+
+	if aa_timer <= 0.0:
+		_try_aa_fire(target)
+
+## Faction accent tint for static structures, using the same green (Allied)
+## and brown (German) modulate values as tank_draw.gd.  Player structures
+## follow the player's chosen faction and enemy structures the opposing
+## faction (matching main.gd `_get_enemy_faction`).
+func _is_german_side() -> bool:
+	var player_faction: String = GameManager.player_faction if GameManager else "British"
+	var faction := player_faction
+	if is_enemy:
+		match player_faction:
+			"British", "French":
+				faction = "German"
+			"German":
+				faction = "French"
+			_:
+				faction = "German"
+	return faction == "German"
+
+func _setup_faction_material() -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = FACTION_TINT_SHADER
+	mat.set_shader_parameter("german", _is_german_side())
+	material = mat
 
 func _is_armed() -> bool:
-	return target_type == "flak_cannon" or target_type == "machine_gun_nest"
+	return GUN_CONFIG.has(target_type)
+
+func _gun_config() -> Dictionary:
+	return GUN_CONFIG.get(target_type, {})
+
+## Slew the gun toward the target with the same per-frame angular lerp
+## tanks use for `turret_angle` (enemy_ai.gd `_ground_control`).
+func _track_gun(target: Node, delta: float) -> void:
+	if not _is_armed() or not is_instance_valid(target):
+		return
+	var to_target: Vector2 = target.global_position - global_position
+	if to_target.length_squared() < 0.0001:
+		return
+	var step: float = float(_gun_config().get("turn_speed", 2.0)) * delta
+	_gun_angle = lerp_angle(_gun_angle, to_target.angle(), clampf(step, 0.0, 1.0))
 
 ## Pick the plane this structure should engage: enemy-base
 ## defences (is_enemy) fire at the player; the player's own
@@ -99,15 +174,18 @@ func _aa_cooldown() -> float:
 		"flak_cannon": return 1.5
 		_: return 1.0
 
-func _try_aa_fire() -> void:
+func _try_aa_fire(target: Node = null) -> void:
 	if not _is_armed():
 		return
-	var target := _acquire_aa_target()
+	if not is_instance_valid(target):
+		target = _acquire_aa_target()
 	if not target:
 		return
 
 	var to_target: Vector2 = target.global_position - global_position
 	var dist := to_target.length()
+	if dist <= 0.001:
+		return
 	# Flak shells out-range the bullet curtain.
 	var effective_range := aa_range * (2.0 if target_type == "flak_cannon" else 1.0)
 	if dist > effective_range:
@@ -120,25 +198,33 @@ func _try_aa_fire() -> void:
 	if absf(elevation) < deg_to_rad(GROUND_FIRE_EXCLUSION_DEG):
 		return
 
-	aa_timer = _aa_cooldown()
-	var muzzle := global_position + Vector2(0, -45.0)
-	if target_type == "flak_cannon":
-		_fire_flak_shell(target, muzzle, to_target)
-	else:
-		_fire_aa_bullet(target, muzzle, to_target)
+	var cfg := _gun_config()
+	# Only shoot once the traversing gun has caught up to the target, the
+	# same alignment gate tanks use (`TANK_FIRE_CONE`).
+	var aim_error := absf(wrapf(to_target.angle() - _gun_angle, -PI, PI))
+	if aim_error > float(cfg.get("fire_cone", 0.12)):
+		return
 
-func _fire_aa_bullet(target: Node, muzzle: Vector2, to_target: Vector2) -> void:
+	aa_timer = _aa_cooldown()
+	var aim_dir := Vector2(cos(_gun_angle), sin(_gun_angle))
+	var muzzle := global_position + aim_dir * float(cfg.get("muzzle_offset", 30.0))
+	if target_type == "flak_cannon":
+		_fire_flak_shell(muzzle, aim_dir)
+	else:
+		_fire_aa_bullet(muzzle, aim_dir)
+
+func _fire_aa_bullet(muzzle: Vector2, direction: Vector2) -> void:
 	var bullet: CharacterBody2D = AA_PROJECTILE.instantiate()
 	bullet.global_position = muzzle
-	bullet.rotation = to_target.angle()
+	bullet.rotation = direction.angle()
 	bullet.speed = 600.0
 	bullet.damage = 40.0
 	bullet.assign_owner(self)
 	get_parent().add_child(bullet)
 
-func _fire_flak_shell(target: Node, muzzle: Vector2, to_target: Vector2) -> void:
+func _fire_flak_shell(muzzle: Vector2, direction: Vector2) -> void:
 	var shell: CharacterBody2D = FLAK_SHELL.instantiate()
-	var dir := to_target.normalized()
+	var dir := direction.normalized()
 	shell.fire(self, muzzle, dir, 600.0)
 	get_parent().add_child(shell)
 
@@ -238,36 +324,60 @@ func _draw() -> void:
 	if SvgManager and SvgManager.has_sprite(_svg_sprite_name):
 		var draw_rect := SvgManager.calc_draw_rect(polygon_points)
 		SvgManager.draw_sprite_fit(self, _svg_sprite_name, draw_rect)
+	else:
+		var color := Color(0.3, 0.3, 0.35)
+		if target_type == "hangar":
+			color = Color(0.4, 0.2, 0.2)
+		elif target_type == "fuel_depot":
+			color = Color(0.2, 0.5, 0.2)
+		elif target_type == "ammo_depot":
+			color = Color(0.25, 0.3, 0.5)
+		elif target_type == "flak_cannon":
+			color = Color(0.35, 0.25, 0.25)
+		elif target_type == "machine_gun_nest":
+			color = Color(0.3, 0.33, 0.28)
+		elif target_type == "building":
+			color = Color(0.35, 0.35, 0.4)
+
+		draw_colored_polygon(polygon_points, color)
+
+		if target_type == "hangar":
+			draw_hangar_details()
+		elif target_type == "fuel_depot":
+			draw_fuel_depot_details()
+		elif target_type == "ammo_depot":
+			draw_ammo_depot_details()
+		elif target_type == "flak_cannon":
+			draw_flak_cannon_details()
+		elif target_type == "machine_gun_nest":
+			draw_machine_gun_nest_details()
+		elif target_type == "building":
+			draw_building_details()
+
+	# Armed emplacements draw their rotating gun above the fixed base.
+	if _is_armed():
+		_draw_tracking_gun()
+
+func _draw_tracking_gun() -> void:
+	var cfg := _gun_config()
+	if cfg.is_empty():
 		return
-
-	var color := Color(0.3, 0.3, 0.35)
-	if target_type == "hangar":
-		color = Color(0.4, 0.2, 0.2)
-	elif target_type == "fuel_depot":
-		color = Color(0.2, 0.5, 0.2)
-	elif target_type == "ammo_depot":
-		color = Color(0.25, 0.3, 0.5)
+	var gun_svg: String = cfg.get("svg", "")
+	draw_set_transform(Vector2.ZERO, _gun_angle, Vector2.ONE)
+	if SvgManager and SvgManager.has_sprite(gun_svg):
+		var gun_size: Vector2 = cfg.get("size", Vector2(96.0, 67.2))
+		SvgManager.draw_sprite_centered(self, gun_svg, Vector2.ZERO, gun_size)
 	elif target_type == "flak_cannon":
-		color = Color(0.35, 0.25, 0.25)
-	elif target_type == "machine_gun_nest":
-		color = Color(0.3, 0.33, 0.28)
-	elif target_type == "building":
-		color = Color(0.35, 0.35, 0.4)
-
-	draw_colored_polygon(polygon_points, color)
-
-	if target_type == "hangar":
-		draw_hangar_details()
-	elif target_type == "fuel_depot":
-		draw_fuel_depot_details()
-	elif target_type == "ammo_depot":
-		draw_ammo_depot_details()
-	elif target_type == "flak_cannon":
-		draw_flak_cannon_details()
-	elif target_type == "machine_gun_nest":
-		draw_machine_gun_nest_details()
-	elif target_type == "building":
-		draw_building_details()
+		# Fallback twin long barrels in local gun space (+x = muzzle).
+		draw_line(Vector2(-4, -5), Vector2(58, -5), Color(0.1, 0.1, 0.12), 5)
+		draw_line(Vector2(-4, 5), Vector2(58, 5), Color(0.1, 0.1, 0.12), 5)
+		draw_circle(Vector2.ZERO, 8, Color(0.2, 0.25, 0.15))
+	else:
+		# Fallback twin machine-gun barrels.
+		draw_line(Vector2(-2, -3), Vector2(46, -3), Color(0.12, 0.12, 0.14), 3)
+		draw_line(Vector2(-2, 3), Vector2(46, 3), Color(0.12, 0.12, 0.14), 3)
+		draw_circle(Vector2.ZERO, 5, Color(0.22, 0.22, 0.18))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func draw_hangar_details() -> void:
 	draw_line(Vector2(-35, -20), Vector2(-35, -25), Color(0.2, 0.1, 0.1), 2)
@@ -287,16 +397,17 @@ func draw_ammo_depot_details() -> void:
 	draw_circle(Vector2(0, -30), 4, Color(0.1, 0.12, 0.25))
 
 func draw_flak_cannon_details() -> void:
-	# Twin barrels angled skyward.
-	draw_line(Vector2(-12, -20), Vector2(-18, -45), Color(0.1, 0.1, 0.12), 4)
-	draw_line(Vector2(12, -20), Vector2(18, -45), Color(0.1, 0.1, 0.12), 4)
-	draw_rect(Rect2(-20, -22, 40, 8), Color(0.2, 0.15, 0.15))
+	# Fallback platform pedestal (the gun is drawn rotated on top).
+	draw_circle(Vector2.ZERO, 15, Color(0.25, 0.29, 0.18))
+	draw_circle(Vector2.ZERO, 9, Color(0.16, 0.18, 0.12))
+	draw_line(Vector2(-28, -18), Vector2(-28, 18), Color(0.2, 0.22, 0.15), 2)
+	draw_line(Vector2(28, -18), Vector2(28, 18), Color(0.2, 0.22, 0.15), 2)
 
 func draw_machine_gun_nest_details() -> void:
-	# Sandbag rings + a pair of muzzles.
-	draw_rect(Rect2(-28, -18, 56, 10), Color(0.22, 0.2, 0.16))
-	draw_line(Vector2(-10, -22), Vector2(-14, -38), Color(0.12, 0.12, 0.14), 3)
-	draw_line(Vector2(10, -22), Vector2(14, -38), Color(0.12, 0.12, 0.14), 3)
+	# Fallback sandbag ring around the fixed mount.
+	draw_rect(Rect2(-31, -8, 62, 9), Color(0.4, 0.36, 0.25))
+	draw_rect(Rect2(-31, 3, 62, 9), Color(0.34, 0.3, 0.2))
+	draw_circle(Vector2.ZERO, 9, Color(0.2, 0.22, 0.16))
 
 func draw_building_details() -> void:
 	draw_rect(Rect2(-22, -35, 44, 5), Color(0.2, 0.2, 0.25))

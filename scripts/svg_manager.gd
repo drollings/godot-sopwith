@@ -5,7 +5,8 @@ var _sprite_cache: Dictionary = {}
 const SVG_PATH := "res://assets/svg/"
 const KNOWN_SPRITES := [
 	"sopwith_camel", "fokker_d7", "cow", "cow_tipped", "bird", "fuel_depot", "building",
-	"tank", "turret", "cloud", "bomb", "p-51", "spad_s13", "se5a"
+	"tank", "turret", "cloud", "bomb", "p-51", "spad_s13", "se5a",
+	"flak_cannon", "flak_gun", "machine_gun_nest", "machine_gun"
 ]
 
 func _ready() -> void:

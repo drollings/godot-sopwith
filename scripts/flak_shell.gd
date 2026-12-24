@@ -31,6 +31,8 @@ func take_damage(amount: float, attacker: Node) -> void:
 ## Launch the shell from `origin` toward `direction` (unit vector) at `speed`.
 func fire(owner: Node, origin: Vector2, direction: Vector2, speed: float) -> void:
 	_owner = owner
+	if owner is CollisionObject2D:
+		add_collision_exception_with(owner)
 	global_position = origin
 	velocity = direction * speed
 
@@ -63,7 +65,7 @@ func explode() -> void:
 	_spawn_explosion_effect()
 	var bodies := get_tree().get_nodes_in_group("destructible")
 	for body in bodies:
-		if body == self:
+		if body == self or body == _owner:
 			continue
 		if not (body is Node2D and body.has_method("take_damage")):
 			continue

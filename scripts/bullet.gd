@@ -1,16 +1,21 @@
 extends CharacterBody2D
 
-var speed: float = 800.0
-var lifetime: float = 2.0
+var speed: float = 1000.0
+var lifetime: float = 2.5
 var damage: float = 12.0
 
 var _bullet_owner: Node = null
 var _range_percent: float = 0.5
-var _max_range: float = 3000.0
+var _max_range: float = 4000.0
 
 func _ready() -> void:
 	lifetime = 0.7
 	set_meta("bullet", true)
+	# Never let a freshly spawned bullet collide with the structure or
+	# vehicle that fired it (AA emplacements especially sit close to their
+	# own muzzle).
+	if _bullet_owner is CollisionObject2D and is_instance_valid(_bullet_owner):
+		add_collision_exception_with(_bullet_owner)
 
 func _physics_process(delta: float) -> void:
 	lifetime -= delta
