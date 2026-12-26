@@ -1038,18 +1038,6 @@ func _compute_level_bonuses() -> Dictionary:
 	var level_score: int = GameManager.get_level_score() if GameManager else 0
 	var score_bonus := level_score / SCORE_BONUS_POINTS
 	result["bonus_planes"] += score_bonus
-	var half_survived := false
-	if BuildingRegistry:
-		# Player homebase (id=0) always spawns these 6 building types:
-		var player_types := PackedStringArray([
-			"flak_cannon", "hangar", "building",
-			"ammo_depot", "fuel_depot", "machine_gun_nest"])
-		var survived := 0
-		for t in player_types:
-			survived += BuildingRegistry.count(PLAYER_HOMEBASE_ID, t)
-		half_survived = survived >= player_types.size() / 2
-	if half_survived:
-		result["bonus_planes"] += 1
 	# Count surviving player tanks
 	var player_tanks := get_tree().get_nodes_in_group("tank")
 	for t in player_tanks:
@@ -1059,8 +1047,6 @@ func _compute_level_bonuses() -> Dictionary:
 				result["surviving_tanks"] += 1
 	# Build display text
 	var lines: PackedStringArray = []
-	if half_survived:
-		lines.append("Friendly buildings survived: +1 Plane")
 	if score_bonus > 0:
 		lines.append("Score bonus (%d pts): +%d Plane%s" % [
 			level_score, score_bonus, "" if score_bonus == 1 else "s"])

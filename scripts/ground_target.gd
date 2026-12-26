@@ -20,6 +20,10 @@ const GROUND_FIRE_EXCLUSION_DEG := 20.0
 ## TANK_DAMAGE_REDUCTION so static structures are tougher than planes.
 const BUILDING_DAMAGE_REDUCTION := 6.0
 
+## Score penalty whenever a friendly (player-side) structure is destroyed,
+## regardless of what caused it.
+const FRIENDLY_BUILDING_DESTROYED_PENALTY := 100
+
 ## Independently tracking AA gun definitions.  Each gun is drawn as a
 ## separate SVG rotated around the structure origin; the base SVG
 ## (`flak_cannon.svg` / `machine_gun_nest.svg`) stays fixed underneath.
@@ -484,7 +488,9 @@ func take_damage(amount: float, attacker: Node) -> void:
 		return
 
 	_last_attacker_player_id = _get_player_id_from_attacker(attacker)
-	if _last_attacker_player_id >= 0 and GameManager:
+	# Damaging a friendly structure never earns points; its destruction
+	# applies the fixed penalty below instead.
+	if is_enemy and _last_attacker_player_id >= 0 and GameManager:
 		GameManager.add_score(_last_attacker_player_id, int(amount))
 
 func _get_player_id_from_attacker(attacker: Node) -> int:
@@ -557,13 +563,18 @@ func _destroy(attacker: Node) -> void:
 	_create_wreck()
 
 	if GameManager:
-		var player_id := _get_player_id_from_attacker(attacker)
-		if player_id < 0:
-			player_id = 0
-		var points := 100
-		if target_type == "fuel_depot":
-			points = 200
-		GameManager.add_score(player_id, points)
+		if not is_enemy:
+			# Every friendly structure destroyed costs the player 100 points,
+			# no matter how it happened (enemy fire, crash, collateral, etc.).
+			GameManager.add_score(0, -FRIENDLY_BUILDING_DESTROYED_PENALTY)
+		else:
+			var player_id := _get_player_id_from_attacker(attacker)
+			if player_id < 0:
+				player_id = 0
+			var points := 100
+			if target_type == "fuel_depot":
+				points = 200
+			GameManager.add_score(player_id, points)
 
 	queue_free()
 
