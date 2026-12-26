@@ -52,6 +52,11 @@ const MIN_ENEMY_DISTANCE := 2458.0
 ## during that level (see _compute_level_bonuses()).
 const SCORE_BONUS_POINTS := 1000
 
+## Vertical camera lead at full pitch, as a fraction of the half-viewport
+## height: 0.6 puts the plane ~60% of the way from screen centre toward the
+## opposite edge, leaving most of the view open in the facing direction.
+const VERTICAL_PAN_FRACTION := 0.9
+
 const TITLE_SCENE := preload("res://scenes/title_screen.tscn")
 const GAME_OVER_SCENE := preload("res://scenes/game_over.tscn")
 const PAUSE_MENU_SCENE := preload("res://scenes/pause_menu.tscn")
@@ -1191,8 +1196,18 @@ func _update_camera(delta: float) -> void:
 		var look_ahead := Vector2(look_ahead_dist, 0)
 		if biplane.velocity.x < 0:
 			look_ahead.x = -look_ahead_dist
-		if biplane.velocity.y > 0:
-			look_ahead.y = biplane.velocity.y * 1.4
+
+		# Vertical panning follows the plane's pitch (gravity frame: negative =
+		# climbing, positive = diving) so both directions reveal more of what
+		# the nose is facing.  The sine ramp is symmetric and saturates at
+		# vertical pitch, scaling with the viewport so the plane reaches the
+		# same edge-ward position at any resolution/zoom.
+		var pitch: float = 0.0
+		if avatar and avatar.has_method("gravity_pitch"):
+			pitch = avatar.gravity_pitch()
+		var pitch_factor: float = sin(clampf(pitch, -PI * 0.5, PI * 0.5))
+		var half_view_h: float = get_viewport_rect().size.y * 0.5 / camera.zoom.y
+		look_ahead.y = pitch_factor * half_view_h * VERTICAL_PAN_FRACTION
 
 		target_pos = biplane.position + look_ahead
 
