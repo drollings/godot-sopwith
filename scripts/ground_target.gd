@@ -33,6 +33,8 @@ const GUN_CONFIG := {
 		"turn_speed": 1.8,
 		"fire_cone": 0.10,
 		"muzzle_offset": 60.0,
+		# Local mount point of the raised platform (matches flak_cannon.svg).
+		"pivot_offset": Vector2(0.0, -60.75),
 	},
 	"machine_gun_nest": {
 		"svg": "machine_gun",
@@ -40,6 +42,8 @@ const GUN_CONFIG := {
 		"turn_speed": 5.0,
 		"fire_cone": 0.16,
 		"muzzle_offset": 48.0,
+		# Centre of the sandbag emplacement once seated closer to the ground.
+		"pivot_offset": Vector2(0.0, -12.5),
 	},
 }
 
@@ -132,6 +136,16 @@ func _is_armed() -> bool:
 func _gun_config() -> Dictionary:
 	return GUN_CONFIG.get(target_type, {})
 
+## Local drawing/muzzle pivot for an armed emplacement.  Raised platforms
+## (and structures lifted toward the ground line) put the mount above the
+## node origin, so tracking, firing and the gun sprite all share this pivot.
+func _gun_pivot_local() -> Vector2:
+	return _gun_config().get("pivot_offset", Vector2.ZERO)
+
+## World-space position of the gun mount (the flak barrel's pivot).
+func _gun_pivot() -> Vector2:
+	return global_position + _gun_pivot_local()
+
 ## Slew the gun toward the target like a tank turret (enemy_ai.gd
 ## `_ground_control`), but keep the barrel in the upper (skyward) half-plane:
 ## interpolate in the upper-hemisphere arc so left/right swing passes through
@@ -139,7 +153,7 @@ func _gun_config() -> Dictionary:
 func _track_gun(target: Node, delta: float) -> void:
 	if not _is_armed() or not is_instance_valid(target):
 		return
-	var to_target: Vector2 = target.global_position - global_position
+	var to_target: Vector2 = target.global_position - _gun_pivot()
 	if to_target.length_squared() < 0.0001:
 		return
 	var target_angle := _skyward_bearing(to_target)
@@ -201,7 +215,8 @@ func _try_aa_fire(target: Node = null) -> void:
 	if not target:
 		return
 
-	var to_target: Vector2 = target.global_position - global_position
+	var pivot := _gun_pivot()
+	var to_target: Vector2 = target.global_position - pivot
 	var dist := to_target.length()
 	if dist <= 0.001:
 		return
@@ -227,7 +242,7 @@ func _try_aa_fire(target: Node = null) -> void:
 
 	aa_timer = _aa_cooldown()
 	var aim_dir := Vector2(cos(_gun_angle), sin(_gun_angle))
-	var muzzle := global_position + aim_dir * float(cfg.get("muzzle_offset", 30.0))
+	var muzzle := pivot + aim_dir * float(cfg.get("muzzle_offset", 30.0))
 	if target_type == "flak_cannon":
 		_fire_flak_shell(muzzle, aim_dir)
 	else:
@@ -270,70 +285,80 @@ func _create_visuals() -> void:
 		min_y = min(min_y, pt.y)
 		max_y = max(max_y, pt.y)
 
+## Every static structure below is seated on its ground anchor after being
+## lifted toward the terrain surface by 50% of its original half-height (so
+## its drawn base sits half as deep below ground as before).  The original
+## symmetric footprints had their origin at ground level with half their body
+## underground; these footprints keep the same size and move only upward.
+
 func _create_hangar(polygon: CollisionPolygon2D) -> void:
 	var points := PackedVector2Array([
-		Vector2(-60, 52.5),
-		Vector2(-60, -37.5),
-		Vector2(-30, -52.5),
-		Vector2(30, -52.5),
-		Vector2(60, -37.5),
-		Vector2(60, 52.5)
+		Vector2(-60, 26.25),
+		Vector2(-60, -63.75),
+		Vector2(-30, -78.75),
+		Vector2(30, -78.75),
+		Vector2(60, -63.75),
+		Vector2(60, 26.25)
 	])
 	polygon.polygon = points
 
 func _create_fuel_depot(polygon: CollisionPolygon2D) -> void:
 	# Doubled in size (collision + drawing) relative to the other structures.
 	var points := PackedVector2Array([
-		Vector2(-45, 75),
-		Vector2(-45, -60),
-		Vector2(-30, -75),
-		Vector2(30, -75),
-		Vector2(45, -60),
-		Vector2(45, 75)
+		Vector2(-45, 37.5),
+		Vector2(-45, -97.5),
+		Vector2(-30, -112.5),
+		Vector2(30, -112.5),
+		Vector2(45, -97.5),
+		Vector2(45, 37.5)
 	])
 	polygon.polygon = points
 
 func _create_ammo_depot(polygon: CollisionPolygon2D) -> void:
 	var points := PackedVector2Array([
-		Vector2(-52.5, 45),
-		Vector2(-52.5, -30),
-		Vector2(-30, -45),
-		Vector2(30, -45),
-		Vector2(52.5, -30),
-		Vector2(52.5, 45)
+		Vector2(-52.5, 22.5),
+		Vector2(-52.5, -52.5),
+		Vector2(-30, -67.5),
+		Vector2(30, -67.5),
+		Vector2(52.5, -52.5),
+		Vector2(52.5, 22.5)
 	])
 	polygon.polygon = points
 
 func _create_flak_cannon(polygon: CollisionPolygon2D) -> void:
+	# Raised flak platform: feet on the ground (y=0), deck and mount lifted
+	# enough to clear adjacent roofs.  Width 90 x height 76.5 matches the
+	# 200x170 artwork's aspect exactly; the mount at svg y=35 maps to local
+	# y=-60.75 (see GUN_CONFIG.pivot_offset).
 	var points := PackedVector2Array([
-		Vector2(-45, 30),
-		Vector2(-45, -20),
-		Vector2(-25, -30),
-		Vector2(25, -30),
-		Vector2(45, -20),
-		Vector2(45, 30)
+		Vector2(-45, 0),
+		Vector2(-45, -52),
+		Vector2(-25, -76.5),
+		Vector2(25, -76.5),
+		Vector2(45, -52),
+		Vector2(45, 0)
 	])
 	polygon.polygon = points
 
 func _create_machine_gun_nest(polygon: CollisionPolygon2D) -> void:
 	var points := PackedVector2Array([
-		Vector2(-35, 25),
-		Vector2(-35, -15),
-		Vector2(-20, -25),
-		Vector2(20, -25),
-		Vector2(35, -15),
-		Vector2(35, 25)
+		Vector2(-35, 12.5),
+		Vector2(-35, -27.5),
+		Vector2(-20, -37.5),
+		Vector2(20, -37.5),
+		Vector2(35, -27.5),
+		Vector2(35, 12.5)
 	])
 	polygon.polygon = points
 
 func _create_building(polygon: CollisionPolygon2D) -> void:
 	var points := PackedVector2Array([
-		Vector2(-45, 60),
-		Vector2(-45, -45),
-		Vector2(-22.5, -60),
-		Vector2(22.5, -60),
-		Vector2(45, -45),
-		Vector2(45, 60)
+		Vector2(-45, 30),
+		Vector2(-45, -75),
+		Vector2(-22.5, -90),
+		Vector2(22.5, -90),
+		Vector2(45, -75),
+		Vector2(45, 30)
 	])
 	polygon.polygon = points
 
@@ -383,7 +408,7 @@ func _draw_tracking_gun() -> void:
 	if cfg.is_empty():
 		return
 	var gun_svg: String = cfg.get("svg", "")
-	draw_set_transform(Vector2.ZERO, _gun_angle, Vector2.ONE)
+	draw_set_transform(_gun_pivot_local(), _gun_angle, Vector2.ONE)
 	if SvgManager and SvgManager.has_sprite(gun_svg):
 		var gun_size: Vector2 = cfg.get("size", Vector2(96.0, 67.2))
 		SvgManager.draw_sprite_centered(self, gun_svg, Vector2.ZERO, gun_size)
@@ -400,39 +425,42 @@ func _draw_tracking_gun() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func draw_hangar_details() -> void:
-	draw_line(Vector2(-35, -20), Vector2(-35, -25), Color(0.2, 0.1, 0.1), 2)
-	draw_line(Vector2(0, -30), Vector2(0, -38), Color(0.2, 0.1, 0.1), 2)
-	draw_line(Vector2(35, -20), Vector2(35, -25), Color(0.2, 0.1, 0.1), 2)
-	draw_rect(Rect2(-5, -5, 10, 5), Color(0.1, 0.1, 0.15))
+	draw_line(Vector2(-35, -46), Vector2(-35, -51), Color(0.2, 0.1, 0.1), 2)
+	draw_line(Vector2(0, -56), Vector2(0, -64), Color(0.2, 0.1, 0.1), 2)
+	draw_line(Vector2(35, -46), Vector2(35, -51), Color(0.2, 0.1, 0.1), 2)
+	draw_rect(Rect2(-5, -31, 10, 5), Color(0.1, 0.1, 0.15))
 
 func draw_fuel_depot_details() -> void:
-	draw_line(Vector2(-24, -36), Vector2(-28, -44), Color(0.1, 0.2, 0.1), 2)
-	draw_line(Vector2(24, -36), Vector2(28, -44), Color(0.1, 0.2, 0.1), 2)
-	draw_rect(Rect2(-6, -44, 12, 6), Color(0.3, 0.2, 0.1))
-	draw_line(Vector2(0, -50), Vector2(0, -56), Color(0.8, 0.4, 0.1), 2)
+	draw_line(Vector2(-24, -74), Vector2(-28, -82), Color(0.1, 0.2, 0.1), 2)
+	draw_line(Vector2(24, -74), Vector2(28, -82), Color(0.1, 0.2, 0.1), 2)
+	draw_rect(Rect2(-6, -82, 12, 6), Color(0.3, 0.2, 0.1))
+	draw_line(Vector2(0, -88), Vector2(0, -94), Color(0.8, 0.4, 0.1), 2)
 
 func draw_ammo_depot_details() -> void:
-	draw_rect(Rect2(-42, -42, 30, 12), Color(0.15, 0.18, 0.3))
-	draw_rect(Rect2(12, -42, 30, 12), Color(0.15, 0.18, 0.3))
-	draw_circle(Vector2(0, -30), 4, Color(0.1, 0.12, 0.25))
+	draw_rect(Rect2(-42, -65, 30, 12), Color(0.15, 0.18, 0.3))
+	draw_rect(Rect2(12, -65, 30, 12), Color(0.15, 0.18, 0.3))
+	draw_circle(Vector2(0, -53), 4, Color(0.1, 0.12, 0.25))
 
 func draw_flak_cannon_details() -> void:
-	# Fallback platform pedestal (the gun is drawn rotated on top).
-	draw_circle(Vector2.ZERO, 15, Color(0.25, 0.29, 0.18))
-	draw_circle(Vector2.ZERO, 9, Color(0.16, 0.18, 0.12))
-	draw_line(Vector2(-28, -18), Vector2(-28, 18), Color(0.2, 0.22, 0.15), 2)
-	draw_line(Vector2(28, -18), Vector2(28, 18), Color(0.2, 0.22, 0.15), 2)
+	# Fallback raised platform with the mount at the gun pivot.
+	var pivot := _gun_pivot_local()
+	draw_line(Vector2(-28, 0), Vector2(-20, pivot.y), Color(0.2, 0.22, 0.15), 3)
+	draw_line(Vector2(28, 0), Vector2(20, pivot.y), Color(0.2, 0.22, 0.15), 3)
+	draw_rect(Rect2(-36, pivot.y + 6, 72, 10), Color(0.25, 0.29, 0.18))
+	draw_circle(pivot, 15, Color(0.25, 0.29, 0.18))
+	draw_circle(pivot, 9, Color(0.16, 0.18, 0.12))
 
 func draw_machine_gun_nest_details() -> void:
 	# Fallback sandbag ring around the fixed mount.
-	draw_rect(Rect2(-31, -8, 62, 9), Color(0.4, 0.36, 0.25))
-	draw_rect(Rect2(-31, 3, 62, 9), Color(0.34, 0.3, 0.2))
-	draw_circle(Vector2.ZERO, 9, Color(0.2, 0.22, 0.16))
+	var pivot := _gun_pivot_local()
+	draw_rect(Rect2(-31, pivot.y + 4, 62, 9), Color(0.4, 0.36, 0.25))
+	draw_rect(Rect2(-31, pivot.y + 15, 62, 9), Color(0.34, 0.3, 0.2))
+	draw_circle(pivot, 9, Color(0.2, 0.22, 0.16))
 
 func draw_building_details() -> void:
-	draw_rect(Rect2(-22, -35, 44, 5), Color(0.2, 0.2, 0.25))
-	draw_rect(Rect2(-15, -40, 12, 10), Color(0.15, 0.15, 0.2))
-	draw_rect(Rect2(3, -40, 12, 10), Color(0.15, 0.15, 0.2))
+	draw_rect(Rect2(-22, -65, 44, 5), Color(0.2, 0.2, 0.25))
+	draw_rect(Rect2(-15, -70, 12, 10), Color(0.15, 0.15, 0.2))
+	draw_rect(Rect2(3, -70, 12, 10), Color(0.15, 0.15, 0.2))
 
 var _last_attacker_player_id: int = 0
 
@@ -672,7 +700,9 @@ func get_collision_response(other: Node, other_avatar: Variant, other_speed: flo
 	return result
 
 func _get_collision_radius() -> float:
+	# Structures are anchored on their ground point, so their horizontal
+	# half-width defines the ground-level footprint; tall raised silhouettes
+	# must not turn into oversized collision circles around the base.
 	var pbounds := get_polygon_bounds()
 	var horizontal_extent := maxf(abs(pbounds["min_x"]), abs(pbounds["max_x"]))
-	var vertical_extent := maxf(abs(pbounds["min_y"]), abs(pbounds["max_y"]))
-	return maxf(horizontal_extent, vertical_extent) + 5.0
+	return horizontal_extent + 5.0

@@ -11,8 +11,8 @@ const VIEWPORT_MIN_X := 0.0
 const HOME_BASE := Vector2(5300, 650)
 
 ## Design resolution used for scaling all camera parameters.
-const DESIGN_WIDTH := 3440.0
-const DESIGN_HEIGHT := 1440.0
+const DESIGN_WIDTH := 1920.0
+const DESIGN_HEIGHT := 1080.0
 
 ## Aspect-preserving world scale: how much the current viewport differs from
 ## the 3440x1440 design.  Applied to camera.zoom so sprites, physics visuals,

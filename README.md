@@ -23,7 +23,7 @@ The features of the original Sopwith, with touches of physics simulation.
 - Destroy ground targets (buildings, fuel tanks hangars, tanks)
 - Avoid stalling at low speeds - watch for the warning!
 - Land on the runway to refuel and rearm
-- You have 5 lives - don't crash!
+- You have 3 lives - don't crash!
 - There's no autopilot.  Can you safely land at your airbase?
 
 ## Features
